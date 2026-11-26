@@ -7,13 +7,14 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 import wave
 import zipfile
 from pathlib import Path
 
 import numpy as np
-from faster_whisper import BatchedInferencePipeline, WhisperModel
+from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
 from flask import Flask, jsonify, make_response, render_template, request
 
 app = Flask(__name__)
@@ -143,11 +144,29 @@ def get_diarization_pipeline():
 
 
 def diarize(audio_path: str) -> list[tuple[float, float, str]]:
+    import torch
+
     pipeline = get_diarization_pipeline()
-    diarization = pipeline(audio_path)
+    # pyannote opens files with libsndfile, which can't read m4a, aac, wma or
+    # video containers. Decoding with faster-whisper (PyAV) instead means any
+    # file that can be transcribed can also have its speakers identified.
+    audio = decode_audio(audio_path, sampling_rate=16000)
+    waveform = torch.from_numpy(audio).unsqueeze(0)
+    diarization = pipeline({"waveform": waveform, "sample_rate": 16000})
     turns = [(turn.start, turn.end, speaker) for turn, _, speaker in diarization.itertracks(yield_label=True)]
     _touch_model(DIARIZATION_KEY)
     return turns
+
+
+def _identify_speakers(lines: list[dict], audio_path: str) -> tuple[dict[str, str], str | None]:
+    """Labels lines with speakers; returns (speaker colors, warning). Speakers
+    are an extra on top of the transcript, so when identifying them fails the
+    transcript is kept without them instead of being lost."""
+    try:
+        return _assign_speakers(lines, diarize(audio_path)), None
+    except Exception as e:
+        traceback.print_exc()
+        return {}, f"Talare kunde inte identifieras: {e}"
 
 
 def _assign_speakers(lines: list[dict], turns: list[tuple[float, float, str]]) -> dict[str, str]:
@@ -216,7 +235,8 @@ def _segment_dict(start: float, end: float, text: str) -> dict:
     return {"start": _fmt(start), "end": _fmt(end), "start_s": start, "end_s": end, "text": text.strip()}
 
 
-def _finished_job(lines: list[dict], language: str, duration: float, speaker_colors: dict) -> dict:
+def _finished_job(lines: list[dict], language: str, duration: float, speaker_colors: dict,
+                  warning: str | None = None) -> dict:
     text = "\n".join(
         (f"{s['speaker']}: {s['text']}" if s.get("speaker") else s["text"]) for s in lines
     )
@@ -227,6 +247,7 @@ def _finished_job(lines: list[dict], language: str, duration: float, speaker_col
         "language": language,
         "duration": round(duration, 1),
         "speaker_colors": speaker_colors,
+        "warning": warning,
     }
 
 
@@ -266,13 +287,14 @@ def run_transcription(job_id: str, file_path: str, language: str | None, is_vide
         _touch_model()
 
         speaker_colors: dict[str, str] = {}
+        warning = None
         if diarize_flag and lines:
             jobs[job_id]["status_text"] = "Identifierar talare…"
-            turns = diarize(transcribe_path)
-            speaker_colors = _assign_speakers(lines, turns)
+            speaker_colors, warning = _identify_speakers(lines, transcribe_path)
 
-        jobs[job_id] = _finished_job(lines, info.language, info.duration, speaker_colors)
+        jobs[job_id] = _finished_job(lines, info.language, info.duration, speaker_colors, warning)
     except Exception as e:
+        traceback.print_exc()
         jobs[job_id] = {"status": "error", "error": str(e)}
     finally:
         for p in [file_path, audio_path]:
@@ -412,6 +434,7 @@ def _live_worker(job_id: str) -> None:
         lines = job["segments"]
         duration = session["total_bytes"] / 2 / LIVE_SAMPLE_RATE
         speaker_colors: dict[str, str] = {}
+        warning = None
         if session["diarize"] and lines:
             job["status_text"] = "Identifierar talare…"
             wav_path = session["pcm_path"] + ".wav"
@@ -422,12 +445,12 @@ def _live_worker(job_id: str) -> None:
                 dst.setframerate(LIVE_SAMPLE_RATE)
                 while block := src.read(1 << 20):
                     dst.writeframes(block)
-            turns = diarize(wav_path)
-            speaker_colors = _assign_speakers(lines, turns)
+            speaker_colors, warning = _identify_speakers(lines, wav_path)
 
         language = session.get("detected_language") or session["language"] or ""
-        jobs[job_id] = _finished_job(lines, language, duration, speaker_colors)
+        jobs[job_id] = _finished_job(lines, language, duration, speaker_colors, warning)
     except Exception as e:
+        traceback.print_exc()
         jobs[job_id] = {"status": "error", "error": str(e)}
     finally:
         live_sessions.pop(job_id, None)

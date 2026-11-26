@@ -271,6 +271,7 @@
     }
 
     .result-meta span { color: #888; }
+    .result-meta .warn { color: #facc15; }
 
     textarea#resultText {
       width: 100%;
@@ -624,6 +625,41 @@
     let pollHandle       = null;
     let uploadRunning     = false;
 
+    // Jobs are remembered in localStorage so a reload doesn't lose track of
+    // transcriptions running on the server. Only the ids are stored; status
+    // and results are fetched from the server again.
+    const JOBS_KEY = 'transkibera.jobs';
+
+    function saveJobs() {
+      const refs = queueItems.filter(it => it.jobId)
+        .map(({ id, jobId, filename, ext, live }) => ({ id, jobId, filename, ext, live: !!live }));
+      try { localStorage.setItem(JOBS_KEY, JSON.stringify(refs)); } catch (_) {}
+    }
+
+    function restoreJobs() {
+      let refs = [];
+      try { refs = JSON.parse(localStorage.getItem(JOBS_KEY)) || []; } catch (_) {}
+      for (const ref of refs) {
+        queueItems.push({
+          ...ref,
+          file: null,
+          status: 'queued',
+          statusText: 'Hämtar…',
+          data: null,
+          error: null,
+          recordingBlob: null,
+          speakerNames: {},
+          speakerHints: null,
+          meetingMeta: null,
+          summary: null,
+        });
+      }
+      if (refs.length) {
+        renderQueue();
+        startPolling();
+      }
+    }
+
     function isVideo(name) {
       const ext = name.slice(name.lastIndexOf('.')).toLowerCase();
       return VIDEO_EXTS.has(ext);
@@ -699,6 +735,7 @@
           </div>`;
       }).join('');
       updateZipButtons();
+      saveJobs();
     }
 
     function updateZipButtons() {
@@ -874,10 +911,18 @@
         await Promise.all(pending.map(async (item) => {
           try {
             const r = await fetch('/status/' + item.jobId);
+            if (r.status === 404) {
+              // The server no longer has the job (it was restarted), so stop
+              // polling it and stop remembering it.
+              item.status = 'error';
+              item.statusText = 'Jobbet finns inte längre på servern';
+              item.jobId = null;
+              return;
+            }
             const d = await r.json();
             if (d.status === 'done') {
               item.status = 'done';
-              item.statusText = '✓ Klar';
+              item.statusText = d.warning ? '✓ Klar, utan talare' : '✓ Klar';
               item.data = d;
               if (previewId === null || previewId === item.id) showItemResult(item);
             } else if (d.status === 'error') {
@@ -910,7 +955,8 @@
         `<span>Fil: <span>${escHtml(currentFilename)}</span></span>` +
         `<span>Språk: <span>${lang}</span></span>` +
         (dur ? `<span>Längd: <span>${dur}</span></span>` : '') +
-        (speakerCount ? `<span>Talare: <span>${speakerCount}</span></span>` : '');
+        (speakerCount ? `<span>Talare: <span>${speakerCount}</span></span>` : '') +
+        (data.warning ? `<span class="warn">⚠ ${escHtml(data.warning)}</span>` : '');
 
       segmentsBox.classList.remove('open');
       segmentsToggle.textContent = 'Visa tidsstämplar';
@@ -1314,8 +1360,10 @@
 
     recordBtn.addEventListener('click', () => (rec ? stopRecording() : startRecording()));
 
+    // A recording, or a file that hasn't finished uploading, only exists in
+    // this tab, so warn before leaving. Jobs already on the server survive.
     window.addEventListener('beforeunload', (e) => {
-      if (rec) { e.preventDefault(); e.returnValue = ''; }
+      if (rec || uploadRunning) { e.preventDefault(); e.returnValue = ''; }
     });
 
     zipTxtBtn.addEventListener('click', () => downloadZip('txt'));
@@ -1499,6 +1547,8 @@
       a.click();
       URL.revokeObjectURL(a.href);
     });
+
+    restoreJobs();
   </script>
 </body>
 </html>
