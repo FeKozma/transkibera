@@ -368,23 +368,83 @@
       .qf-btn:disabled { display: none; }
     }
 
-    textarea#cleanupResultText {
-      width: 100%;
-      height: 260px;
-      background: #0f0f13;
-      border: 1px solid #2a2a38;
-      border-radius: 10px;
-      color: #e8e8f0;
+    /* The notes editor: a sheet of paper that looks like the Word file. */
+    .paper {
+      background: #fff;
+      color: #1f2430;
+      border-radius: 6px;
+      padding: 1.75rem 1.5rem;
       font-size: 0.9rem;
-      line-height: 1.6;
-      padding: 1rem;
-      resize: vertical;
-      font-family: inherit;
+      line-height: 1.45;
     }
 
-    textarea#cleanupResultText:focus { outline: none; border-color: #7c6fff; }
+    .paper textarea {
+      display: block;
+      width: 100%;
+      background: transparent;
+      border: none;
+      border-radius: 4px;
+      box-shadow: 0 0 0 1px transparent;
+      color: inherit;
+      font: inherit;
+      padding: 0.15rem 0.35rem;
+      resize: none;
+      overflow: hidden;
+    }
 
-    input[type="text"], input[type="date"] {
+    .paper textarea:hover { box-shadow: 0 0 0 1px #d5d8e2; }
+    .paper textarea:focus { outline: none; background: #f4f3ff; box-shadow: 0 0 0 2px #7c6fff; }
+    .paper textarea::placeholder { color: #8a90a0; font-weight: 400; }
+
+    .paper-title, .paper-line { display: flex; align-items: flex-start; gap: 0.25rem; }
+    .paper-title { color: #2f5597; font-size: 1.15rem; font-weight: 700; margin-bottom: 0.4rem; }
+    .paper-line > b, .paper-title > span { flex-shrink: 0; padding: 0.15rem 0; }
+    .paper-line.heading { color: #2f5597; font-size: 1rem; font-weight: 700; }
+    .paper h3 { color: #2f5597; font-size: 1rem; font-weight: 700; padding: 0.15rem 0; }
+    .paper section { margin-top: 1rem; }
+    /* Lines the text up with the headings, in spite of the field's padding. */
+    .paper section > textarea { width: calc(100% + 0.7rem); margin: 0 -0.35rem; }
+    .paper section > button { margin-left: -0.4rem; }
+
+    .paper button {
+      background: none;
+      border: none;
+      border-radius: 4px;
+      color: #5b52c9;
+      cursor: pointer;
+      font: inherit;
+      font-size: 0.8rem;
+      padding: 0.3rem 0.4rem;
+    }
+
+    .paper button:hover { background: #f0effc; }
+    .paper button.del { color: #767c8c; flex-shrink: 0; padding: 0.2rem 0.45rem; }
+    .paper button.del:hover { background: #fdecec; color: #c62828; }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: 1fr 8.5rem 6.5rem 1.9rem;
+      align-items: start;
+      border: 1px solid #b9bfcc;
+      border-top: none;
+      padding: 0.15rem;
+    }
+
+    .action-row.head { border-top: 1px solid #b9bfcc; font-weight: 700; padding: 0.3rem 0.15rem; }
+    .action-row.head span { padding: 0 0.35rem; }
+
+    .notes-bar { display: flex; align-items: center; gap: 0.75rem; margin: 0.6rem 0; }
+    .notes-bar .notes-hint { flex: 1; }
+
+    @media (max-width: 600px) {
+      .paper { padding: 1.1rem 0.8rem; font-size: 16px; } /* smaller fields make iPhones zoom in */
+      .action-row { grid-template-columns: 1fr 1fr 1.9rem; }
+      .action-row.head { display: none; }
+      .action-row.head + .action-row { border-top: 1px solid #b9bfcc; }
+      .action-row > :first-child { grid-column: 1 / -1; }
+    }
+
+    input[type="text"], input[type="date"], .modal-body select {
       width: 100%;
       background: #1e1e2e;
       border: 1px solid #2a2a38;
@@ -395,7 +455,7 @@
       font-family: inherit;
     }
 
-    input[type="text"]:focus, input[type="date"]:focus { outline: none; border-color: #7c6fff; }
+    input[type="text"]:focus, input[type="date"]:focus, .modal-body select:focus { outline: none; border-color: #7c6fff; }
 
     .modal-overlay {
       position: fixed;
@@ -457,7 +517,8 @@
     }
 
     .speaker-label { font-weight: 700; font-size: 0.85rem; }
-    .speaker-topic { font-size: 0.82rem; color: #aaa; }
+    .speaker-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+    .speaker-question { font-size: 0.9rem; color: #e8e8f0; }
     .speaker-quote {
       font-size: 0.78rem;
       color: #666;
@@ -465,6 +526,28 @@
       border-left: 2px solid #2a2a38;
       padding-left: 0.5rem;
     }
+
+    .name-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .name-chips:empty { display: none; }
+
+    .name-chip {
+      background: #18181f;
+      border: 1px solid #3a3a50;
+      border-radius: 999px;
+      color: #ccc;
+      padding: 0.35rem 0.75rem;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .name-chip:hover { border-color: #7c6fff; }
+    .name-chip.selected { background: #7c6fff; border-color: #7c6fff; color: #fff; }
+
+    .notes-hint { font-size: 0.78rem; color: #888; }
+    .notes-hint.warn { color: #facc15; }
+
+    .icon-btn.primary { background: #7c6fff; border-color: #7c6fff; color: #fff; }
+    .icon-btn.primary:hover { color: #fff; filter: brightness(1.1); }
 
     .field-row { display: flex; flex-direction: column; gap: 0.35rem; }
 
@@ -577,7 +660,7 @@
           <button class="icon-btn" id="copyBtn" disabled>Kopiera</button>
           <button class="icon-btn" id="downloadBtn" disabled>Ladda ner .txt</button>
           <button class="icon-btn" id="srtBtn" disabled>Ladda ner .srt</button>
-          <button class="icon-btn" id="cleanupBtn" disabled>📝 Skapa protokoll</button>
+          <button class="icon-btn" id="cleanupBtn" disabled>📝 Skapa anteckningar</button>
         </div>
       </div>
 
@@ -594,13 +677,22 @@
 
       <div id="cleanupSection" style="display:none">
         <div class="result-header">
-          <span class="result-title">Mötesprotokoll</span>
+          <span class="result-title">Anteckningar</span>
           <div class="result-actions">
             <button class="icon-btn" id="cleanupCopyBtn">Kopiera</button>
-            <button class="icon-btn" id="cleanupDownloadBtn">Ladda ner .txt</button>
+            <button class="icon-btn" id="cleanupWordBtn">Ladda ner Word</button>
+            {% if startskottet_url %}
+            <button class="icon-btn primary" id="cleanupSendBtn">Skicka till Startskottet</button>
+            {% endif %}
           </div>
         </div>
-        <textarea id="cleanupResultText" readonly></textarea>
+        <div class="notes-bar">
+          <span class="notes-hint" id="notesState" role="status"></span>
+          <button class="icon-btn" id="notesUndoBtn" disabled>↶ Ångra</button>
+        </div>
+        <p class="notes-hint warn" id="cleanupWarning" style="display:none"></p>
+        <div class="paper" id="notesPaper"></div>
+        <p class="notes-hint">Anteckningarna ligger bara kvar här tillfälligt. Ladda ner Word-filen när du är klar och lägg den på Drive eller SvenskaLag.</p>
       </div>
     </div>
   </div>
@@ -608,7 +700,7 @@
   <div class="modal-overlay" id="cleanupModal" style="display:none">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="cleanupModalTitle">Skapa protokoll</h2>
+        <h2 id="cleanupModalTitle">Skapa anteckningar</h2>
         <button class="modal-close" id="cleanupModalClose">✕</button>
       </div>
       <div class="modal-body" id="cleanupModalBody"></div>
@@ -635,9 +727,14 @@
     const segmentsBox    = document.getElementById('segmentsBox');
     const cleanupBtn         = document.getElementById('cleanupBtn');
     const cleanupSection     = document.getElementById('cleanupSection');
-    const cleanupResultText  = document.getElementById('cleanupResultText');
+    const notesPaper         = document.getElementById('notesPaper');
+    const notesState         = document.getElementById('notesState');
+    const notesUndoBtn       = document.getElementById('notesUndoBtn');
     const cleanupCopyBtn     = document.getElementById('cleanupCopyBtn');
-    const cleanupDownloadBtn = document.getElementById('cleanupDownloadBtn');
+    const cleanupWordBtn     = document.getElementById('cleanupWordBtn');
+    const cleanupSendBtn     = document.getElementById('cleanupSendBtn'); // null when Startskottet isn't set up
+    const cleanupWarning     = document.getElementById('cleanupWarning');
+    const STARTSKOTTET_URL   = {{ startskottet_url|tojson }};
     const cleanupModal       = document.getElementById('cleanupModal');
     const cleanupModalTitle  = document.getElementById('cleanupModalTitle');
     const cleanupModalBody   = document.getElementById('cleanupModalBody');
@@ -688,6 +785,7 @@
           speakerHints: null,
           meetingMeta: null,
           summary: null,
+          notes: null,
         });
       }
       if (refs.length) {
@@ -740,6 +838,7 @@
           speakerHints: null,
           meetingMeta: null,
           summary: null,
+          notes: null,
         });
       }
       renderQueue();
@@ -851,12 +950,13 @@
 
     function updateCleanupUI(item) {
       cleanupBtn.disabled = !item || item.status !== 'done';
-      if (item && item.summary) {
+      if (item && item.notes) {
         cleanupSection.style.display = '';
-        cleanupResultText.value = item.summary;
+        cleanupWarning.textContent = item.summaryWarning ? '⚠ ' + item.summaryWarning : '';
+        cleanupWarning.style.display = item.summaryWarning ? '' : 'none';
+        if (editor.item !== item || editor.notes !== item.notes) openNotes(item);
       } else {
         cleanupSection.style.display = 'none';
-        cleanupResultText.value = '';
       }
     }
 
@@ -960,6 +1060,9 @@
               item.status = 'done';
               item.statusText = d.warning ? '✓ Klar, utan talare' : '✓ Klar';
               item.data = d;
+              item.summary = d.summary || null;
+              item.notes = d.notes || null;
+              item.summaryWarning = d.summary_warning || null;
               if (previewId === null || previewId === item.id) showItemResult(item);
             } else if (d.status === 'error') {
               item.status = 'error';
@@ -1396,10 +1499,10 @@
 
     recordBtn.addEventListener('click', () => (rec ? stopRecording() : startRecording()));
 
-    // A recording, or a file that hasn't finished uploading, only exists in
-    // this tab, so warn before leaving. Jobs already on the server survive.
+    // A recording, a file that hasn't finished uploading, or an edit that isn't
+    // saved yet only exists in this tab, so warn before leaving. Jobs already on the server survive.
     window.addEventListener('beforeunload', (e) => {
-      if (rec || uploadRunning) { e.preventDefault(); e.returnValue = ''; }
+      if (rec || uploadRunning || queueItems.some(notesUnsaved)) { e.preventDefault(); e.returnValue = ''; }
     });
 
     zipTxtBtn.addEventListener('click', () => downloadZip('txt'));
@@ -1411,7 +1514,83 @@
       openCleanupWizard(item);
     });
 
+    // Plays short samples of a speaker from the file or recording still held
+    // by this tab. The server deletes the audio once it is transcribed, so
+    // after a reload there is nothing to play and the buttons are left out.
+    const CLIP_SECONDS = 8;
+    const clip = { audio: new Audio(), itemId: null, end: 0, btn: null };
+
+    function stopClip() {
+      clip.audio.pause();
+      if (clip.btn) clip.btn.textContent = '▶ Lyssna';
+      clip.btn = null;
+    }
+
+    clip.audio.addEventListener('timeupdate', () => {
+      if (clip.btn && clip.audio.currentTime >= clip.end) stopClip();
+    });
+    clip.audio.addEventListener('ended', stopClip);
+
+    async function loadClipAudio(item) {
+      if (clip.itemId === item.id) return;
+      if (clip.audio.src) URL.revokeObjectURL(clip.audio.src);
+      clip.itemId = item.id;
+      clip.audio.src = URL.createObjectURL(item.file || item.recordingBlob);
+      await new Promise((res, rej) => {
+        clip.audio.onloadedmetadata = res;
+        clip.audio.onerror = () => rej(new Error('Ljudet kan inte spelas upp i den här webbläsaren'));
+      });
+      if (clip.audio.duration === Infinity) {
+        // Browser recordings carry no length, and can't be searched in until
+        // the player has been sent to the end once.
+        await new Promise(res => {
+          clip.audio.onseeked = res;
+          clip.audio.currentTime = 1e7;
+        });
+        clip.audio.onseeked = null;
+      }
+    }
+
+    // The speaker's longest passages: the clearest samples of the voice.
+    function speakerClips(item, label) {
+      return (item.data.segments || [])
+        .filter(s => s.speaker === label)
+        .sort((x, y) => (y.end_s - y.start_s) - (x.end_s - x.start_s))
+        .slice(0, 3);
+    }
+
+    async function toggleClip(item, btn) {
+      const wasPlaying = clip.btn === btn;
+      stopClip();
+      if (wasPlaying) return;
+      const clips = speakerClips(item, btn.dataset.listen);
+      const n = Number(btn.dataset.next || 0);
+      btn.dataset.next = (n + 1) % clips.length; // a new passage every time
+      try {
+        await loadClipAudio(item);
+        clip.end = Math.min(clips[n].end_s, clips[n].start_s + CLIP_SECONDS);
+        clip.audio.currentTime = clips[n].start_s;
+        clip.btn = btn;
+        btn.textContent = '■ Stoppa';
+        await clip.audio.play();
+      } catch (err) {
+        if (err.name === 'AbortError') return; // stopped before it got going
+        clip.itemId = null;
+        stopClip();
+        btn.textContent = 'Kan inte spelas';
+        btn.disabled = true;
+      }
+    }
+
+    // Who usually attends, remembered on this device to pick names from.
+    const ATTENDEES_KEY = 'transkibera.attendees';
+
+    function splitNames(text) {
+      return [...new Set(text.split(/[,;\n]/).map(n => n.trim()).filter(Boolean))];
+    }
+
     function closeCleanupModal() {
+      stopClip();
       cleanupModal.style.display = 'none';
       cleanupModalBody.innerHTML = '';
       cleanupModalFooter.innerHTML = '';
@@ -1437,39 +1616,80 @@
       cleanupModalBody.innerHTML = '<p class="modal-hint"><span class="spinner"></span>Hämtar ledtrådar om talarna…</p>';
       cleanupModalFooter.innerHTML = '';
 
-      let hints = item.speakerHints;
-      if (!hints) {
+      let hintError = '';
+      if (!item.speakerHints) {
         try {
           const res = await fetch('/speaker-hints/' + item.jobId, { method: 'POST' });
           const d = await res.json();
           if (!res.ok) throw new Error(d.error || 'Serverfel');
-          hints = d.speakers;
-          item.speakerHints = hints;
+          item.speakerHints = d.speakers;
         } catch (err) {
-          cleanupModalBody.innerHTML = `<p class="modal-error">✗ ${escHtml(err.message)}</p>`;
-          cleanupModalFooter.innerHTML = '<button class="secondary-btn" id="cleanupCancelBtn">Stäng</button>';
-          document.getElementById('cleanupCancelBtn').addEventListener('click', closeCleanupModal);
-          return;
+          // The questions only help; names can be filled in without them.
+          hintError = err.message;
         }
       }
+      if (cleanupModal.style.display === 'none') return; // closed while waiting
 
       const hintByLabel = {};
-      (hints || []).forEach(h => { hintByLabel[h.label] = h; });
+      (item.speakerHints || []).forEach(h => { hintByLabel[h.label] = h; });
+      const canListen = !!(item.file || item.recordingBlob);
+      if (item.attendees == null) {
+        try { item.attendees = localStorage.getItem(ATTENDEES_KEY) || ''; } catch (_) { item.attendees = ''; }
+      }
 
       cleanupModalBody.innerHTML =
-        '<p class="modal-hint">Fyll i vem som är vem (lämna tomt för att behålla &quot;Talare N&quot;):</p>' +
+        (hintError ? `<p class="modal-error">Kunde inte ta fram frågor om talarna: ${escHtml(hintError)}</p>` : '') +
+        `<div class="field-row">
+          <label class="field-label" for="cuAttendees">Vilka var med?</label>
+          <input type="text" id="cuAttendees" value="${escHtml(item.attendees)}" placeholder="Anna Andersson, Erik Berg, …" />
+        </div>
+        <p class="modal-hint">Svara på frågorna för att para ihop namn och röst. Har samma person fått två kort, välj samma namn på båda. Lämna tomt om du inte vet.</p>` +
         speakers.map(label => {
           const hint = hintByLabel[label];
           const quotes = (hint?.quotes || []).map(q => `<div class="speaker-quote">"${escHtml(q)}"</div>`).join('');
-          const known = item.speakerNames[label] || '';
           return `
-            <div class="speaker-card">
-              <div class="speaker-label">${escHtml(label)}</div>
-              ${hint?.topic_summary ? `<div class="speaker-topic">${escHtml(hint.topic_summary)}</div>` : ''}
+            <div class="speaker-card" data-card="${escHtml(label)}">
+              <div class="speaker-head">
+                <span class="speaker-label" style="color:${item.data.speaker_colors[label]}">${escHtml(label)}</span>
+                ${canListen ? `<button class="icon-btn" data-listen="${escHtml(label)}">▶ Lyssna</button>` : ''}
+              </div>
+              ${hint?.question ? `<div class="speaker-question">${escHtml(hint.question)}</div>` : ''}
               ${quotes}
-              <input type="text" data-speaker="${escHtml(label)}" placeholder="Namn (t.ex. Maria Andersson)" value="${escHtml(known)}" />
+              <div class="name-chips"></div>
+              <input type="text" data-speaker="${escHtml(label)}" aria-label="Namn på ${escHtml(label)}" placeholder="Namn" value="${escHtml(item.speakerNames[label] || '')}" />
+              ${hint?.name_guess ? `<div class="notes-hint">Kanske ${escHtml(hint.name_guess)}${hint.name_reason ? ` (${escHtml(hint.name_reason)})` : ''}</div>` : ''}
             </div>`;
         }).join('');
+
+      const attendeesInput = document.getElementById('cuAttendees');
+
+      // One button per attendee on every card, plus the name the transcript
+      // itself suggests. A guess is offered, never filled in: a wrong name
+      // would end up as the wrong person responsible for a task.
+      function renderChips() {
+        const names = splitNames(attendeesInput.value);
+        cleanupModalBody.querySelectorAll('[data-card]').forEach(card => {
+          const guess = hintByLabel[card.dataset.card]?.name_guess;
+          const known = guess && names.some(n => n.toLowerCase().split(' ')[0] === guess.toLowerCase().split(' ')[0]);
+          const options = guess && !known ? [...names, guess] : names;
+          const current = card.querySelector('input').value.trim();
+          card.querySelector('.name-chips').innerHTML = options.map(n =>
+            `<button type="button" class="name-chip${n === current ? ' selected' : ''}" data-name="${escHtml(n)}">${escHtml(n)}</button>`
+          ).join('');
+        });
+      }
+
+      renderChips();
+      cleanupModalBody.oninput = renderChips;
+      cleanupModalBody.onclick = (e) => {
+        const listen = e.target.closest('[data-listen]');
+        if (listen) return void toggleClip(item, listen);
+        const chip = e.target.closest('.name-chip');
+        if (!chip) return;
+        const input = chip.closest('[data-card]').querySelector('input');
+        input.value = input.value.trim() === chip.dataset.name ? '' : chip.dataset.name;
+        renderChips();
+      };
 
       cleanupModalFooter.innerHTML =
         '<button class="secondary-btn" id="cleanupCancelBtn">Avbryt</button>' +
@@ -1477,9 +1697,13 @@
 
       document.getElementById('cleanupCancelBtn').addEventListener('click', closeCleanupModal);
       document.getElementById('cleanupNextBtn').addEventListener('click', () => {
+        stopClip();
+        item.attendees = splitNames(attendeesInput.value).join(', ');
+        try { localStorage.setItem(ATTENDEES_KEY, item.attendees); } catch (_) {}
         cleanupModalBody.querySelectorAll('input[data-speaker]').forEach(input => {
           item.speakerNames[input.dataset.speaker] = input.value.trim();
         });
+        cleanupModalBody.oninput = cleanupModalBody.onclick = null;
         showMetaStep(item);
       });
     }
@@ -1492,6 +1716,13 @@
 
       cleanupModalBody.innerHTML = `
         <div class="field-row">
+          <label class="field-label" for="cuFormat">Format</label>
+          <select id="cuFormat">
+            <option value="anteckningar">Mötesanteckningar</option>
+            <option value="protokoll">Formellt protokoll med §</option>
+          </select>
+        </div>
+        <div class="field-row">
           <label class="field-label">Mötestyp</label>
           <input type="text" id="cuMeetingType" value="${escHtml(meta.type || 'Styrelsemöte')}" />
         </div>
@@ -1500,41 +1731,46 @@
           <input type="date" id="cuMeetingDate" value="${meta.date || today}" />
         </div>
         <div class="field-row">
-          <label class="field-label">Mötesordförande</label>
+          <label class="field-label">Mötesledare / ordförande</label>
           <input type="text" id="cuChair" value="${escHtml(meta.chair || '')}" placeholder="Valfritt" />
         </div>
         <div class="field-row">
-          <label class="field-label">Sekreterare</label>
+          <label class="field-label">Antecknat av / sekreterare</label>
           <input type="text" id="cuSecretary" value="${escHtml(meta.secretary || '')}" placeholder="Valfritt" />
         </div>
         <div class="field-row">
           <label class="field-label">Övrig information</label>
-          <textarea class="field-textarea" id="cuExtra" placeholder="T.ex. dagordning, deltagare som inte pratade, plats…">${escHtml(meta.extra || '')}</textarea>
+          <textarea class="field-textarea" id="cuExtra" placeholder="T.ex. plats, dagordning, hur namn stavas…">${escHtml(meta.extra || '')}</textarea>
         </div>
       `;
       cleanupModalFooter.innerHTML =
         (speakers.length ? '<button class="secondary-btn" id="cleanupBackBtn">Tillbaka</button>' : '<button class="secondary-btn" id="cleanupCancelBtn2">Avbryt</button>') +
-        '<button class="action-btn inline" id="cleanupGenerateBtn">Skapa protokoll</button>';
+        '<button class="action-btn inline" id="cleanupGenerateBtn">Skapa anteckningar</button>';
+      document.getElementById('cuFormat').value = meta.format || 'anteckningar';
 
       if (speakers.length) {
         document.getElementById('cleanupBackBtn').addEventListener('click', () => showSpeakerStep(item, speakers));
       } else {
         document.getElementById('cleanupCancelBtn2').addEventListener('click', closeCleanupModal);
       }
-      document.getElementById('cleanupGenerateBtn').addEventListener('click', () => generateSummary(item));
+      document.getElementById('cleanupGenerateBtn').addEventListener('click', () => {
+        if (item.notes?.edited && !confirm('Du har ändrat i anteckningarna. Skapar du nya försvinner dina ändringar.')) return;
+        generateSummary(item);
+      });
     }
 
     async function generateSummary(item) {
+      const format = document.getElementById('cuFormat').value;
       const meetingType = document.getElementById('cuMeetingType').value.trim();
       const meetingDate = document.getElementById('cuMeetingDate').value;
       const chair = document.getElementById('cuChair').value.trim();
       const secretary = document.getElementById('cuSecretary').value.trim();
       const extra = document.getElementById('cuExtra').value.trim();
 
-      item.meetingMeta = { type: meetingType, date: meetingDate, chair, secretary, extra };
+      item.meetingMeta = { format, type: meetingType, date: meetingDate, chair, secretary, extra };
 
-      cleanupModalTitle.textContent = 'Skapar protokoll…';
-      cleanupModalBody.innerHTML = '<p class="modal-hint"><span class="spinner"></span>Skriver protokoll, det kan ta en stund…</p>';
+      cleanupModalTitle.textContent = 'Skapar anteckningar…';
+      cleanupModalBody.innerHTML = '<p class="modal-hint"><span class="spinner"></span>Skriver anteckningar, det kan ta en stund…</p>';
       cleanupModalFooter.innerHTML = '';
 
       try {
@@ -1542,7 +1778,9 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            format,
             speaker_names: item.speakerNames,
+            attendees: item.attendees || '',
             meeting_type: meetingType,
             meeting_date: meetingDate,
             chairperson: chair,
@@ -1553,6 +1791,8 @@
         const d = await res.json();
         if (!res.ok) throw new Error(d.error || 'Serverfel');
         item.summary = d.summary;
+        item.notes = d.notes;
+        item.summaryWarning = d.warning;
         closeCleanupModal();
         const current = getCurrentItem();
         if (current === item) updateCleanupUI(item);
@@ -1566,22 +1806,241 @@
       }
     }
 
+    // ---- Notes editor ----
+    // Edits the notes as structured data, { content, meta, format }, rather than
+    // as loose text, so the Word file and what Startskottet reads always match
+    // what is on screen. The server does the layout (see notes.py).
+    const SAVE_DELAY = 800;
+    const editor = { item: null, notes: null, undo: [], timer: null };
+
+    const notesJson = (item) => JSON.stringify({ content: item.notes.content, meta: item.notes.meta });
+
+    // How saving is going, kept per transcription: { notes, saved, running, error }.
+    function saveState(item) {
+      if (item.saveState?.notes !== item.notes) {
+        item.saveState = { notes: item.notes, saved: notesJson(item), running: null, error: null };
+      }
+      return item.saveState;
+    }
+
+    const notesUnsaved = (item) => !!item.notes && notesJson(item) !== saveState(item).saved;
+
+    function openNotes(item) {
+      clearTimeout(editor.timer);
+      if (editor.item && editor.item !== item) saveNotes(editor.item).catch(() => {});
+      Object.assign(editor, { item, notes: item.notes, undo: [] });
+      drawNotes();
+      showNotesState();
+    }
+
+    function showNotesState() {
+      const { item } = editor;
+      const { error } = saveState(item);
+      notesUndoBtn.disabled = !editor.undo.length;
+      notesState.classList.toggle('warn', !!error);
+      notesState.textContent = error ? '⚠ Ändringarna är inte sparade: ' + error
+        : notesUnsaved(item) ? 'Sparar…'
+        : item.notes.edited ? '✓ Ändringarna är sparade'
+        : 'Klicka i texten för att ändra.';
+    }
+
+    // Saves until nothing is unsaved. One request at a time, so an older
+    // version can't arrive last and overwrite a newer one.
+    function saveNotes(item) {
+      const state = saveState(item);
+      if (state.running) return state.running;
+      const run = (async () => {
+        while (state.notes === item.notes && notesUnsaved(item)) {
+          const sent = notesJson(item);
+          const res = await fetch('/notes/' + item.jobId, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: sent,
+          });
+          const d = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(d.error || 'Serverfel');
+          item.summary = d.summary;
+          state.notes.edited = true;
+          state.saved = sent;
+        }
+      })();
+      const done = (error) => {
+        state.running = null;
+        state.error = error;
+        if (editor.item === item) showNotesState();
+      };
+      state.running = run;
+      run.then(() => done(null), err => done(err instanceof TypeError ? 'ingen kontakt med servern' : err.message));
+      return run;
+    }
+
+    // Call before changing anything. Typing in one field is one undo step.
+    let undoField = null;
+    function rememberForUndo(field = null) {
+      if (field && field === undoField) return;
+      undoField = field;
+      editor.undo.push(notesJson(editor.item));
+      if (editor.undo.length > 100) editor.undo.shift();
+    }
+
+    function notesChanged() {
+      clearTimeout(editor.timer);
+      const { item } = editor;
+      editor.timer = setTimeout(() => saveNotes(item).catch(() => {}), SAVE_DELAY);
+      saveState(item).error = null;
+      showNotesState();
+    }
+
+    // Fields are addressed by path, e.g. "content.topics.0.decisions.1".
+    function resolvePath(path) {
+      const keys = path.split('.');
+      const last = keys.pop();
+      return [keys.reduce((obj, key) => obj[key], editor.notes), last];
+    }
+
+    function field(path, label, { value, placeholder = label, multiline = false } = {}) {
+      if (value === undefined) { const [obj, key] = resolvePath(path); value = obj[key] || ''; }
+      return `<textarea rows="1" data-path="${path}" aria-label="${escHtml(label)}" placeholder="${escHtml(placeholder)}"` +
+        `${multiline ? ' data-multiline' : ''}>${escHtml(value)}</textarea>`;
+    }
+
+    function drawNotes() {
+      const { content, meta, format } = editor.notes;
+      const formal = format === 'protokoll';
+      const del = (path, label) => `<button type="button" class="del" data-del="${path}" aria-label="${label}" title="${label}">✕</button>`;
+      const line = (label, html) => `<div class="paper-line"><b>${label}:</b>${html}</div>`;
+      const block = (title, path) => `<section><h3>${title}</h3>${field(path, title, { multiline: true })}</section>`;
+      const number = (i) => formal ? `§${i + 2}` : `${i + 1}.`;
+
+      notesPaper.innerHTML =
+        `<div class="paper-title"><span>${formal ? 'Mötesprotokoll' : 'Mötesanteckningar'} –</span>${field('meta.type', 'Mötestyp')}</div>` +
+        line('Datum', field('meta.date', 'Datum')) +
+        line('Plats', field('content.place', 'Plats')) +
+        line('Närvarande', field('content.attendees', 'Närvarande', { value: content.attendees.join(', '), placeholder: 'Namn, namn, …' })) +
+        line(formal ? 'Mötesordförande' : 'Mötesledare', field('meta.chair', 'Mötesledare', { placeholder: 'Namn' })) +
+        line(formal ? 'Sekreterare' : 'Antecknat av', field('meta.secretary', 'Antecknat av', { placeholder: 'Namn' })) +
+        (formal ? block('§1 Mötets öppnande', 'content.opening') : block('Sammanfattning', 'content.summary')) +
+        content.topics.map((topic, i) => `
+          <section>
+            <div class="paper-line heading"><b>${number(i)}</b>${field(`content.topics.${i}.title`, 'Rubrik')}${del(`content.topics.${i}`, 'Ta bort punkten')}</div>
+            ${field(`content.topics.${i}.summary`, 'Text', { multiline: true })}
+            ${topic.decisions.map((_, j) => `<div class="paper-line"><b>Beslut:</b>${field(`content.topics.${i}.decisions.${j}`, 'Beslut')}${del(`content.topics.${i}.decisions.${j}`, 'Ta bort beslutet')}</div>`).join('')}
+            <button type="button" data-add="content.topics.${i}.decisions">+ Beslut</button>
+          </section>`).join('') +
+        `<section><button type="button" data-add="content.topics">+ Ny punkt</button></section>
+        <section>
+          <h3>Åtgärdspunkter</h3>
+          <div class="action-row head"><span>Vad</span><span>Ansvarig</span><span>Klart</span></div>
+          ${content.actions.map((_, i) => `
+            <div class="action-row">
+              ${field(`content.actions.${i}.task`, 'Vad')}
+              ${field(`content.actions.${i}.owner`, 'Ansvarig', { placeholder: 'ej utsedd' })}
+              ${field(`content.actions.${i}.due`, 'Klart', { placeholder: 'ÅÅÅÅ-MM-DD' })}
+              ${del(`content.actions.${i}`, 'Ta bort åtgärden')}
+            </div>`).join('')}
+          <button type="button" data-add="content.actions">+ Åtgärd</button>
+        </section>` +
+        block('Nästa möte', 'content.next_meeting') +
+        (formal ? block(`${number(content.topics.length)} Mötets avslutande`, 'content.closing') : '');
+
+      undoField = null;
+      fitFields();
+    }
+
+    // Makes each field as tall as its text.
+    function fitFields(fields = notesPaper.querySelectorAll('textarea')) {
+      for (const el of fields) el.style.height = 'auto';
+      const heights = [...fields].map(el => el.scrollHeight);
+      [...fields].forEach((el, i) => { el.style.height = heights[i] + 'px'; });
+    }
+    let paperWidth = 0;
+    new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width === paperWidth) return;
+      paperWidth = entry.contentRect.width;
+      fitFields();
+    }).observe(notesPaper);
+
+    notesPaper.addEventListener('input', (e) => {
+      const el = e.target;
+      const { path } = el.dataset;
+      // Single-line fields can still get line breaks by pasting.
+      if (!('multiline' in el.dataset) && el.value.includes('\n')) el.value = el.value.replace(/\s*\n\s*/g, ' ');
+      rememberForUndo(path);
+      const [obj, key] = resolvePath(path);
+      obj[key] = path === 'content.attendees' ? splitNames(el.value) : el.value;
+      fitFields([el]);
+      notesChanged();
+    });
+
+    function addRow(listPath, index) {
+      rememberForUndo();
+      const [obj, key] = resolvePath(listPath);
+      const blank = key === 'topics' ? { title: '', summary: '', decisions: [] }
+        : key === 'actions' ? { task: '', owner: '', due: '' } : '';
+      obj[key].splice(index ?? obj[key].length, 0, blank);
+      index = index ?? obj[key].length - 1;
+      drawNotes();
+      notesPaper.querySelector(`[data-path^="${listPath}.${index}"]`).focus();
+      notesChanged();
+    }
+
+    notesPaper.addEventListener('click', (e) => {
+      const add = e.target.closest('[data-add]');
+      if (add) return addRow(add.dataset.add);
+      const del = e.target.closest('[data-del]');
+      if (!del) return;
+      rememberForUndo();
+      const [list, index] = resolvePath(del.dataset.del);
+      list.splice(Number(index), 1);
+      drawNotes();
+      notesChanged();
+    });
+
+    // Enter gives a new row in lists, and does nothing in other one-line fields.
+    notesPaper.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || 'multiline' in e.target.dataset || !e.target.dataset.path) return;
+      e.preventDefault();
+      const row = e.target.dataset.path.match(/^(content\.actions|content\.topics\.\d+\.decisions)\.(\d+)/);
+      if (row) addRow(row[1], Number(row[2]) + 1);
+    });
+
+    notesUndoBtn.addEventListener('click', () => {
+      if (!editor.undo.length) return;
+      Object.assign(editor.notes, JSON.parse(editor.undo.pop()));
+      drawNotes();
+      notesChanged();
+    });
+
+    // Copying, downloading and sending all use the server's copy, so the last
+    // edits have to be saved first. False means they couldn't be.
+    async function notesReady() {
+      try { await saveNotes(editor.item); return true; } catch (_) { return false; }
+    }
+
     cleanupCopyBtn.addEventListener('click', async () => {
-      if (!cleanupResultText.value) return;
-      await navigator.clipboard.writeText(cleanupResultText.value);
+      if (!await notesReady()) return;
+      await navigator.clipboard.writeText(editor.item.summary);
       const orig = cleanupCopyBtn.textContent;
       cleanupCopyBtn.textContent = 'Kopierat!';
       setTimeout(() => { cleanupCopyBtn.textContent = orig; }, 1500);
     });
 
-    cleanupDownloadBtn.addEventListener('click', () => {
-      if (!cleanupResultText.value) return;
-      const blob = new Blob([cleanupResultText.value], { type: 'text/plain;charset=utf-8' });
+    cleanupWordBtn.addEventListener('click', async () => {
+      if (!await notesReady()) return;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = (currentFilename.replace(/\.[^.]+$/, '') || 'protokoll') + '_protokoll.txt';
+      a.href = `/notes/${editor.item.jobId}.docx`;
+      a.download = '';
       a.click();
-      URL.revokeObjectURL(a.href);
+    });
+
+    cleanupSendBtn?.addEventListener('click', async () => {
+      const url = `${STARTSKOTTET_URL}/uppgifter?transkibera=${editor.item.jobId}`;
+      // Opened right away: after waiting for the save, the browser would block it.
+      const tab = window.open('', '_blank');
+      if (!await notesReady()) return void tab?.close();
+      if (!tab) return void (location.href = url);
+      tab.opener = null;
+      tab.location.href = url;
     });
 
     restoreJobs();

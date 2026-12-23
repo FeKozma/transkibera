@@ -6,6 +6,8 @@ numpy
 av<19
 gunicorn
 anthropic
+# Meeting notes as a Word file.
+python-docx
 
 # Speaker diarization. CPU-only torch build to avoid pulling in unused CUDA
 # wheels (they're huge and this app never touches a GPU).
