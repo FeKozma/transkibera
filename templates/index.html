@@ -330,6 +330,42 @@
     @media (max-width: 760px) {
       .layout { flex-direction: column; }
       .upload-col { flex: none; width: 100%; }
+      .result-col { width: 100%; }
+    }
+
+    /* Phones: a queue row doesn't fit on one line, so the file name gets the
+       first line and the status and buttons go below it. */
+    @media (max-width: 560px) {
+      body { padding: 1.5rem 1rem; }
+      .card { padding: 1.25rem; }
+
+      .queue-list { max-height: 60vh; }
+      .queue-row { flex-wrap: wrap; gap: 0.25rem 0.5rem; padding: 0.7rem 0.75rem; }
+      .queue-row::after { content: ""; order: 1; flex-basis: 100%; } /* line break */
+
+      .qf-name {
+        font-size: 0.9rem;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+      }
+      .qf-size:empty { display: none; }
+
+      .qf-status {
+        order: 2;
+        flex-shrink: 1;
+        min-width: 0;
+        font-size: 0.8rem;
+        text-align: left;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      .qf-actions { order: 3; margin-left: auto; gap: 0.4rem; }
+      .qf-btn { font-size: 0.8rem; padding: 0.5rem 0.65rem; }
+      .qf-btn:disabled { display: none; }
     }
 
     textarea#cleanupResultText {
