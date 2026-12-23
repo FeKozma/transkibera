@@ -7,26 +7,32 @@ get a transcript back in the browser, and export it as SRT.
 ## Features
 
 - Drag-and-drop upload of common audio/video formats (mp3, mp4, wav, m4a,
-  ogg, flac, webm, mkv, avi, mov, wma, aac, and more)
+  ogg, flac, webm, mkv, avi, mov, wma, aac, and more); transcription starts
+  as soon as a file is added, and the spoken language is detected
+  automatically
 - Live recording straight from the browser microphone: the audio is
   streamed to the server and transcribed in ~20s chunks while you're still
-  talking, so only the last chunk (plus speaker identification, if enabled)
+  talking, so only the last chunk (plus speaker identification)
   remains when you press stop. The recording itself can be downloaded too
 - Uses Whisper `large-v3-turbo`, which on CPU is both more accurate and
   about 1.75x faster than `medium`; the model isn't user-selectable
 - Uploaded files are transcribed with faster-whisper's batched pipeline,
   and the transcript and a progress percentage show up while it runs
-- Optional speaker diarization via
+- Speaker diarization via
   [pyannote.audio](https://github.com/pyannote/pyannote-audio) — labels
   each segment with the speaker it overlaps most, color-coded consistently
   in both the web preview and the exported SRT
-- Optional "Skapa protokoll" button that turns a finished transcript
-  into a formal Swedish meeting protocol (mötesprotokoll) via the
-  [Anthropic API](https://www.anthropic.com/api). When diarization was
-  used, it first asks Claude to summarize what each anonymous speaker
-  talked about and pulls a couple of representative quotes, so you can
-  tell it "oh, that's Maria" instead of guessing from a bare speaker
-  number — then writes up the protocol with those names attached
+- Optional "Skapa anteckningar" button that turns a finished transcript into
+  Swedish meeting notes of at most about two A4 pages via the
+  [Anthropic API](https://www.anthropic.com/api): a summary, each topic with
+  its decisions, and a list of who does what by when. A formal protocol with
+  numbered paragraphs (§) can be chosen instead. When diarization was used, it
+  first helps you put names to the speakers: it asks questions like "Vem
+  berättade om offerten från tryckeriet?", plays a short clip of each voice,
+  and lets you pick from the people who attended
+- The notes can be corrected right on the page, then downloaded as a Word file
+  or opened in Startskottet, which suggests tasks from them. They are not kept
+  here: they are gone when the server restarts
 - Idle model eviction to keep memory usage low when the app isn't in use
 - Runs in Docker, capped to a configurable CPU/RAM budget
 
@@ -40,7 +46,8 @@ The app listens on port 3005 by default (see `docker-compose.yml`).
 
 ### Speaker diarization
 
-Diarization is optional and off by default. To enable it:
+Diarization runs on every transcription when `HF_TOKEN` is set, and is
+skipped otherwise. To enable it:
 
 1. Accept the gated model terms on Hugging Face for
    [`pyannote/speaker-diarization-3.1`](https://huggingface.co/pyannote/speaker-diarization-3.1)
@@ -55,19 +62,24 @@ Diarization is optional and off by default. To enable it:
 `pyannote`/`torch` are imported lazily, so idle memory use is unaffected
 until diarization is actually used.
 
-### Meeting protocol generation
+### Meeting notes
 
-The "Skapa protokoll" button is optional and off by default. To enable it, set
-an [Anthropic API key](https://console.anthropic.com/) as `ANTHROPIC_API_KEY`
-in your environment before starting the container:
+"Skapa anteckningar" needs an [Anthropic API key](https://console.anthropic.com/)
+as `ANTHROPIC_API_KEY` in your environment before starting the container:
 
 ```bash
 ANTHROPIC_API_KEY=sk-ant-xxx docker compose up -d
 ```
 
-Note that the transcript text (and, briefly, meeting details you type in
-— chairperson, secretary, agenda notes) is sent to Anthropic's API to
-generate the protocol.
+Note that the transcript text, and the meeting details you type in (names,
+place, agenda notes), are sent to Anthropic's API. The audio is not: the voice
+clips are played from the file in your own browser, so they are only available
+until the page is reloaded.
+
+Set `STARTSKOTTET_URL` to show the "Skicka till Startskottet" button. It opens
+`<STARTSKOTTET_URL>/uppgifter?transkibera=<job id>`, and Startskottet then reads
+the notes from the `summary` field of `/status/<job id>`, with any corrections
+made on the page.
 
 ## Configuration
 
@@ -83,9 +95,10 @@ Environment variables (set in `docker-compose.yml`):
 | `LIVE_CHUNK_SECONDS` | `20` | How much new audio a live recording collects before each transcription pass |
 | `LIVE_MAX_SECONDS` | `14400` | Maximum length of a live recording |
 | `HF_TOKEN` | unset | Hugging Face token, required for diarization |
-| `ANTHROPIC_API_KEY` | unset | Anthropic API key, required for the "Skapa protokoll" button |
-| `ANTHROPIC_MODEL` | `claude-sonnet-5` | Model used to write the meeting protocol |
-| `ANTHROPIC_HINT_MODEL` | `claude-haiku-4-5-20251001` | Cheaper model used to generate per-speaker hints |
+| `ANTHROPIC_API_KEY` | unset | Anthropic API key, required for the "Skapa anteckningar" button |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5` | Model used to write the meeting notes |
+| `ANTHROPIC_HINT_MODEL` | `claude-haiku-4-5-20251001` | Cheaper model used for the questions about who each speaker is |
+| `STARTSKOTTET_URL` | unset | Base URL of Startskottet; shows the "Skicka till Startskottet" button |
 
 ## License
 

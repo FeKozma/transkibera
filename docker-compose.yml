@@ -19,9 +19,12 @@ services:
       # with access accepted on huggingface.co/pyannote/speaker-diarization-3.1
       # and .../segmentation-3.0. Left unset here, diarization is disabled.
       - HF_TOKEN=${HF_TOKEN:-}
-      # "Skapa protokoll" meeting-protocol generation, via the Anthropic API.
-      # Left unset here, the button is disabled.
+      # Meeting notes ("Skapa anteckningar"), via the Anthropic API. Left unset
+      # here, the button only gives an error.
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      # Shows a "Skicka till Startskottet" button that opens the notes there,
+      # e.g. https://startskottet.appzma.com. Left unset, there is no button.
+      - STARTSKOTTET_URL=${STARTSKOTTET_URL:-}
     cpus: "6.0"
     # Room for large-v3-turbo plus the pyannote diarization pipeline in memory.
     mem_limit: "8g"

@@ -1,5 +1,6 @@
 import gc
 import io
+import json
 import os
 import queue
 import re
@@ -7,14 +8,17 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 import wave
 import zipfile
 from pathlib import Path
 
 import numpy as np
-from faster_whisper import BatchedInferencePipeline, WhisperModel
-from flask import Flask, jsonify, make_response, render_template, request
+from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
+from flask import Flask, jsonify, make_response, render_template, request, send_file
+
+import notes
 
 app = Flask(__name__)
 
@@ -55,13 +59,23 @@ HF_TOKEN = os.environ.get("HF_TOKEN")
 DIARIZATION_KEY = "__diarization__"
 SPEAKER_COLORS = ["#7c6fff", "#4ade80", "#facc15", "#f87171", "#38bdf8", "#f472b6", "#fb923c", "#a3e635"]
 
-# "Cleanup" step: turns a finished transcript into a formal meeting protocol via
-# the Anthropic API. Off unless ANTHROPIC_API_KEY is set.
+# Turns a finished transcript into meeting notes via the Anthropic API. Off
+# unless ANTHROPIC_API_KEY is set.
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY")
 ANTHROPIC_MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5")
 ANTHROPIC_HINT_MODEL = os.environ.get("ANTHROPIC_HINT_MODEL", "claude-haiku-4-5-20251001")
-# Safety cap on transcript size sent per API call.
-MAX_TRANSCRIPT_CHARS = 120_000
+# Caps on transcript size sent per API call. The hint model has the smaller
+# context window, and doesn't need the whole meeting to tell speakers apart. The
+# notes do need all of it: 400k characters is well over the longest recording.
+MAX_HINT_CHARS = 120_000
+MAX_NOTES_CHARS = 400_000
+# The model's thinking counts towards this too, so it is far more than two pages
+# of notes need.
+NOTES_MAX_TOKENS = 16_000
+
+# Base URL of Startskottet, which turns meeting notes into tasks. The "Skicka
+# till Startskottet" button is hidden unless this is set.
+STARTSKOTTET_URL = os.environ.get("STARTSKOTTET_URL", "").rstrip("/")
 
 _anthropic_client = None
 
@@ -143,11 +157,29 @@ def get_diarization_pipeline():
 
 
 def diarize(audio_path: str) -> list[tuple[float, float, str]]:
+    import torch
+
     pipeline = get_diarization_pipeline()
-    diarization = pipeline(audio_path)
+    # pyannote opens files with libsndfile, which can't read m4a, aac, wma or
+    # video containers. Decoding with faster-whisper (PyAV) instead means any
+    # file that can be transcribed can also have its speakers identified.
+    audio = decode_audio(audio_path, sampling_rate=16000)
+    waveform = torch.from_numpy(audio).unsqueeze(0)
+    diarization = pipeline({"waveform": waveform, "sample_rate": 16000})
     turns = [(turn.start, turn.end, speaker) for turn, _, speaker in diarization.itertracks(yield_label=True)]
     _touch_model(DIARIZATION_KEY)
     return turns
+
+
+def _identify_speakers(lines: list[dict], audio_path: str) -> tuple[dict[str, str], str | None]:
+    """Labels lines with speakers; returns (speaker colors, warning). Speakers
+    are an extra on top of the transcript, so when identifying them fails the
+    transcript is kept without them instead of being lost."""
+    try:
+        return _assign_speakers(lines, diarize(audio_path)), None
+    except Exception as e:
+        traceback.print_exc()
+        return {}, f"Talare kunde inte identifieras: {e}"
 
 
 def _assign_speakers(lines: list[dict], turns: list[tuple[float, float, str]]) -> dict[str, str]:
@@ -183,7 +215,7 @@ def get_anthropic_client():
     return _anthropic_client
 
 
-def _cap_text(text: str, limit: int = MAX_TRANSCRIPT_CHARS) -> str:
+def _cap_text(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     return text[:limit] + "\n…[avkortat]"
@@ -216,7 +248,8 @@ def _segment_dict(start: float, end: float, text: str) -> dict:
     return {"start": _fmt(start), "end": _fmt(end), "start_s": start, "end_s": end, "text": text.strip()}
 
 
-def _finished_job(lines: list[dict], language: str, duration: float, speaker_colors: dict) -> dict:
+def _finished_job(lines: list[dict], language: str, duration: float, speaker_colors: dict,
+                  warning: str | None = None) -> dict:
     text = "\n".join(
         (f"{s['speaker']}: {s['text']}" if s.get("speaker") else s["text"]) for s in lines
     )
@@ -227,6 +260,7 @@ def _finished_job(lines: list[dict], language: str, duration: float, speaker_col
         "language": language,
         "duration": round(duration, 1),
         "speaker_colors": speaker_colors,
+        "warning": warning,
     }
 
 
@@ -266,13 +300,14 @@ def run_transcription(job_id: str, file_path: str, language: str | None, is_vide
         _touch_model()
 
         speaker_colors: dict[str, str] = {}
+        warning = None
         if diarize_flag and lines:
             jobs[job_id]["status_text"] = "Identifierar talare…"
-            turns = diarize(transcribe_path)
-            speaker_colors = _assign_speakers(lines, turns)
+            speaker_colors, warning = _identify_speakers(lines, transcribe_path)
 
-        jobs[job_id] = _finished_job(lines, info.language, info.duration, speaker_colors)
+        jobs[job_id] = _finished_job(lines, info.language, info.duration, speaker_colors, warning)
     except Exception as e:
+        traceback.print_exc()
         jobs[job_id] = {"status": "error", "error": str(e)}
     finally:
         for p in [file_path, audio_path]:
@@ -351,8 +386,10 @@ def _live_transcribe_chunk(session: dict, audio: np.ndarray, final: bool) -> int
     )
     segments = list(segments)
     _touch_model()
-    if session["language"] is None:
+    if session["language"] is None and segments:
         # Lock in the detected language so later chunks don't flip-flop.
+        # Chunks with only silence say nothing about the language, so wait
+        # for one with speech.
         session["language"] = info.language
         session["detected_language"] = info.language
 
@@ -410,6 +447,7 @@ def _live_worker(job_id: str) -> None:
         lines = job["segments"]
         duration = session["total_bytes"] / 2 / LIVE_SAMPLE_RATE
         speaker_colors: dict[str, str] = {}
+        warning = None
         if session["diarize"] and lines:
             job["status_text"] = "Identifierar talare…"
             wav_path = session["pcm_path"] + ".wav"
@@ -420,12 +458,12 @@ def _live_worker(job_id: str) -> None:
                 dst.setframerate(LIVE_SAMPLE_RATE)
                 while block := src.read(1 << 20):
                     dst.writeframes(block)
-            turns = diarize(wav_path)
-            speaker_colors = _assign_speakers(lines, turns)
+            speaker_colors, warning = _identify_speakers(lines, wav_path)
 
         language = session.get("detected_language") or session["language"] or ""
-        jobs[job_id] = _finished_job(lines, language, duration, speaker_colors)
+        jobs[job_id] = _finished_job(lines, language, duration, speaker_colors, warning)
     except Exception as e:
+        traceback.print_exc()
         jobs[job_id] = {"status": "error", "error": str(e)}
     finally:
         live_sessions.pop(job_id, None)
@@ -437,7 +475,7 @@ def _live_worker(job_id: str) -> None:
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", startskottet_url=STARTSKOTTET_URL)
 
 
 @app.route("/upload-chunk", methods=["POST"])
@@ -472,12 +510,11 @@ def upload_chunk():
 def transcribe_assembled():
     upload_id   = request.json.get("upload_id")
     language    = request.json.get("language") or None
-    diarize_flag = bool(request.json.get("diarize"))
+    # Speakers are always identified when the server is set up for it.
+    diarize_flag = bool(HF_TOKEN)
 
     if language == "auto":
         language = None
-    if diarize_flag and not HF_TOKEN:
-        return jsonify({"error": "Talaridentifiering är inte konfigurerad på servern (HF_TOKEN saknas)"}), 400
 
     info = pending_uploads.pop(upload_id, None)
     if not info:
@@ -503,12 +540,10 @@ def transcribe_assembled():
 def live_start():
     data = request.json or {}
     language = data.get("language") or None
-    diarize_flag = bool(data.get("diarize"))
+    diarize_flag = bool(HF_TOKEN)
 
     if language == "auto":
         language = None
-    if diarize_flag and not HF_TOKEN:
-        return jsonify({"error": "Talaridentifiering är inte konfigurerad på servern (HF_TOKEN saknas)"}), 400
 
     tmp = tempfile.NamedTemporaryFile(suffix=".pcm", delete=False)
     tmp.close()
@@ -649,14 +684,16 @@ def speaker_hints(job_id: str):
     if job.get("speaker_hints"):
         return jsonify({"speakers": job["speaker_hints"]})
 
-    transcript = _cap_text(job["text"])
+    transcript = _cap_text(job["text"], MAX_HINT_CHARS)
     prompt = (
         "Nedan är ett mötestranskript där talarna bara är märkta generiskt "
         "(Talare 1, Talare 2, osv) eftersom de inte kunde kännas igen automatiskt. "
-        "Hjälp en mötessekreterare att lista ut vem som är vem: för varje unik "
-        "talaretikett i transkriptet, sammanfatta i en kort mening vad den personen "
-        "huvudsakligen pratade om eller bidrog med, och plocka ut 1-2 korta ordagranna "
-        "citat som hjälper någon att känna igen personen. Svara på svenska.\n\n"
+        "Någon som var med på mötet ska nu peka ut vem som är vem. Hjälp till genom att "
+        "för varje talaretikett ställa en fråga som den personen lätt kan svara på ur "
+        "minnet, t.ex. \"Vem berättade om offerten från tryckeriet?\". Välj något "
+        "konkret som just den talaren tog upp och som ingen annan talare också pratade "
+        "om. Säger talaren för lite för en sådan fråga, fråga om det mest "
+        "utmärkande som sades. Svara på svenska.\n\n"
         f"Transkript:\n{transcript}"
     )
 
@@ -664,7 +701,7 @@ def speaker_hints(job_id: str):
         client = get_anthropic_client()
         response = client.messages.create(
             model=ANTHROPIC_HINT_MODEL,
-            max_tokens=2000,
+            max_tokens=4000,
             tools=[{
                 "name": "report_speaker_hints",
                 "description": "Report identifying info for each speaker label found in the transcript.",
@@ -680,17 +717,25 @@ def speaker_hints(job_id: str):
                                         "type": "string",
                                         "description": "Exact speaker label as it appears in the transcript, e.g. 'Talare 1'",
                                     },
-                                    "topic_summary": {
+                                    "question": {
                                         "type": "string",
-                                        "description": "One short Swedish sentence describing what this person mainly talked about or contributed.",
+                                        "description": "One short Swedish question starting with 'Vem', whose answer is this speaker.",
                                     },
                                     "quotes": {
                                         "type": "array",
                                         "items": {"type": "string"},
-                                        "description": "1-2 short verbatim Swedish quotes from this speaker.",
+                                        "description": "1-2 short verbatim quotes from this speaker that back up the question.",
+                                    },
+                                    "name_guess": {
+                                        "type": "string",
+                                        "description": "The speaker's name, only if the transcript shows it: they introduce themselves, or are addressed by name and then answer. Otherwise an empty string.",
+                                    },
+                                    "name_reason": {
+                                        "type": "string",
+                                        "description": "At most six Swedish words on what shows the name, e.g. 'presenterar sig själv' or 'får frågan om affischerna'. Empty if name_guess is empty.",
                                     },
                                 },
-                                "required": ["label", "topic_summary", "quotes"],
+                                "required": ["label", "question", "quotes", "name_guess", "name_reason"],
                             },
                         },
                     },
@@ -718,61 +763,92 @@ def summarize(job_id: str):
         return jsonify({"error": "AI-städning är inte konfigurerad på servern (ANTHROPIC_API_KEY saknas)"}), 400
 
     data = request.json or {}
-    speaker_names = data.get("speaker_names") or {}
-    meeting_date = (data.get("meeting_date") or "").strip()
-    meeting_type = (data.get("meeting_type") or "").strip() or "Styrelsemöte"
-    chairperson = (data.get("chairperson") or "").strip()
-    secretary = (data.get("secretary") or "").strip()
-    extra_context = (data.get("extra_context") or "").strip()
+    fmt = data.get("format") or notes.DEFAULT_FORMAT
+    if fmt not in notes.FORMATS:
+        return jsonify({"error": "Okänt format"}), 400
 
-    transcript = _cap_text(_named_transcript(job, speaker_names))
+    def field(name: str) -> str:
+        return (data.get(name) or "").strip()
 
-    details = [f"Mötestyp: {meeting_type}"]
-    if meeting_date:
-        details.append(f"Mötesdatum: {meeting_date}")
-    if chairperson:
-        details.append(f"Mötesordförande: {chairperson}")
-    if secretary:
-        details.append(f"Sekreterare: {secretary}")
-    if extra_context:
-        details.append(f"Övrig information från sekreteraren: {extra_context}")
-
-    prompt = (
-        "Du är sekreterare för en ideell förening (t.ex. en löparförening) i Sverige "
-        "och ska skriva ett formellt mötesprotokoll utifrån mötestranskriptet nedan.\n\n"
-        + "\n".join(details) + "\n\n"
-        "Skriv protokollet med följande struktur och i den ordningen:\n"
-        "1. Rubrik med \"Mötesprotokoll\", mötestyp och datum.\n"
-        "2. Närvarande: lista de personer som förekommer i transkriptet (namngivna, "
-        "eller \"Talare N\" om de inte namngetts) samt eventuella extra deltagare från "
-        "övrig information.\n"
-        "3. §1 Mötets öppnande.\n"
-        "4. Numrerade paragrafer (§2, §3, …) för varje sakfråga som togs upp, med en "
-        "kort saklig sammanfattning av diskussionen. Skriv en tydlig rad som börjar med "
-        "\"Beslut:\" under en paragraf om ett beslut fattades där.\n"
-        "5. Ett avsnitt \"Åtgärdspunkter\" som listar vem som ska göra vad, och eventuell "
-        "deadline om den nämndes.\n"
-        "6. Sista paragrafen: Mötets avslutande.\n\n"
-        "Regler: Skriv på svenska. Använd bara information som faktiskt förekommer i "
-        "transkriptet eller uppgifterna ovan — hitta inte på beslut, namn eller datum. "
-        "Var koncis men fullständig; det här protokollet ska kunna användas som det "
-        "riktiga, officiella protokollet för mötet.\n\n"
-        f"Transkript:\n{transcript}"
-    )
+    meta = {
+        "type": field("meeting_type") or "Möte",
+        "date": field("meeting_date"),
+        "chair": field("chairperson"),
+        "secretary": field("secretary"),
+        "attendees": field("attendees"),
+        "extra": field("extra_context"),
+    }
+    full_transcript = _named_transcript(job, data.get("speaker_names") or {})
+    transcript = _cap_text(full_transcript, MAX_NOTES_CHARS)
 
     try:
         client = get_anthropic_client()
         response = client.messages.create(
             model=ANTHROPIC_MODEL,
-            max_tokens=4000,
-            messages=[{"role": "user", "content": prompt}],
+            max_tokens=NOTES_MAX_TOKENS,
+            output_config={"format": {"type": "json_schema", "schema": notes.NOTES_SCHEMA}},
+            messages=[{"role": "user", "content": notes.build_prompt(transcript, meta)}],
         )
-        summary = "".join(b.text for b in response.content if b.type == "text").strip()
+        # Anything else (cut off at max_tokens, refused) is not complete notes.
+        # Say so rather than hand over a document with the end missing.
+        if response.stop_reason != "end_turn":
+            raise RuntimeError(f"svaret blev inte komplett ({response.stop_reason})")
+        content = json.loads("".join(b.text for b in response.content if b.type == "text"))
     except Exception as e:
+        traceback.print_exc()
         return jsonify({"error": f"AI-anropet misslyckades: {e}"}), 502
 
-    job["summary"] = summary
-    return jsonify({"summary": summary})
+    warning = None
+    if len(full_transcript) > MAX_NOTES_CHARS:
+        warning = "Mötet var för långt för att läsas i sin helhet, så slutet saknas i anteckningarna."
+
+    notes.fix_due_years(content, meta)
+    notes.add_formalities(content, meta, fmt)
+
+    job["summary_warning"] = warning
+    _store_notes(job, content, meta, fmt, edited=False)
+    return jsonify({"summary": job["summary"], "notes": job["notes"], "warning": warning})
+
+
+def _store_notes(job: dict, content: dict, meta: dict, fmt: str, edited: bool) -> None:
+    job["notes"] = {"content": content, "meta": meta, "format": fmt, "edited": edited}
+    # What "Kopiera" gives, and what Startskottet reads through /status/<job_id>.
+    job["summary"] = notes.render_text(content, meta, fmt)
+
+
+@app.route("/notes/<job_id>", methods=["PUT"])
+def save_notes(job_id: str):
+    """Saves the notes as edited in the browser."""
+    job = jobs.get(job_id)
+    if not job or not job.get("notes"):
+        return jsonify({"error": "Anteckningarna finns inte längre på servern"}), 404
+
+    data = request.get_json(silent=True)
+    try:
+        if not isinstance(data, dict):
+            raise ValueError("Ogiltiga anteckningar")
+        content, meta = notes.clean(data.get("content"), data.get("meta"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+    _store_notes(job, content, meta, job["notes"]["format"], edited=True)
+    return jsonify({"summary": job["summary"]})
+
+
+@app.route("/notes/<job_id>.docx")
+def download_notes(job_id: str):
+    saved = (jobs.get(job_id) or {}).get("notes")
+    if not saved:
+        return jsonify({"error": "Anteckningarna finns inte längre på servern"}), 404
+
+    meta, fmt = saved["meta"], saved["format"]
+    name = " ".join(filter(None, [meta["date"], meta["type"], notes.FORMATS[fmt].lower()]))
+    return send_file(
+        io.BytesIO(notes.render_docx(saved["content"], meta, fmt)),
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        as_attachment=True,
+        download_name=re.sub(r'[\\/:"*?<>|\r\n]+', "_", name) + ".docx",
+    )
 
 
 @app.route("/status/<job_id>")
