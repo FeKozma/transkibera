@@ -143,6 +143,14 @@
     .qf-status.error { color: #f87171; }
     .qf-status.done { color: #4ade80; }
 
+    /* A running job has a longer status (percent and time left) and hardly any
+       buttons to use yet, so the status gets a line of its own. */
+    @media (min-width: 561px) {
+      .queue-row.active { flex-wrap: wrap; row-gap: 0.25rem; }
+      .queue-row.active .qf-status { order: 1; flex-basis: 100%; text-align: left; }
+      .queue-row.active .qf-btn:disabled { display: none; }
+    }
+
     .qf-actions { display: flex; gap: 0.3rem; flex-shrink: 0; }
 
     .qf-btn {
@@ -812,6 +820,17 @@
       return `${sec}s`;
     }
 
+    // "Transkriberar… 43% · ca 6 min kvar"
+    function jobStatusText(job) {
+      if (!job.progress) return job.status_text;
+      const { percent, seconds_left } = job.progress;
+      const min = Math.ceil(seconds_left / 60);
+      const left = min <= 1 ? 'under 1 min'
+        : min < 60 ? `ca ${min} min`
+        : `ca ${Math.floor(min / 60)} h ${min % 60} min`;
+      return `${job.status_text} ${percent}% · ${left} kvar`;
+    }
+
     function escHtml(s) {
       return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
@@ -1069,7 +1088,7 @@
               item.statusText = d.error || 'Fel';
             } else {
               item.status = d.status || item.status;
-              item.statusText = d.status_text || item.statusText;
+              item.statusText = jobStatusText(d) || item.statusText;
               if (d.segments?.length && (previewId === null || previewId === item.id)) showPartial(item, d);
             }
           } catch (_) { /* keep previous state, try again next tick */ }
@@ -1125,7 +1144,7 @@
       if (atBottom) resultText.scrollTop = resultText.scrollHeight;
       resultMeta.innerHTML =
         `<span>Fil: <span>${escHtml(item.filename)}</span></span>` +
-        `<span>${escHtml(data.status_text || '')}</span>`;
+        `<span>${escHtml(jobStatusText(data) || '')}</span>`;
       copyBtn.disabled = false;
       downloadBtn.disabled = false;
       srtBtn.disabled = true;

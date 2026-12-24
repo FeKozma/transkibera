@@ -17,7 +17,10 @@ get a transcript back in the browser, and export it as SRT.
 - Uses Whisper `large-v3-turbo`, which on CPU is both more accurate and
   about 1.75x faster than `medium`; the model isn't user-selectable
 - Uploaded files are transcribed with faster-whisper's batched pipeline,
-  and the transcript and a progress percentage show up while it runs
+  and the transcript shows up while it runs
+- Running jobs show how many percent are done and roughly how long is left,
+  speaker identification included. For a live recording this starts when you
+  press stop. The estimate adapts to the speed of the machine
 - Speaker diarization via
   [pyannote.audio](https://github.com/pyannote/pyannote-audio) — labels
   each segment with the speaker it overlaps most, color-coded consistently

@@ -93,6 +93,69 @@ job_queue: "queue.Queue[tuple]" = queue.Queue()
 # job_id -> live recording session state (see _live_worker)
 live_sessions: dict[str, dict] = {}
 
+# Seconds of work per second of audio for each step of a job, as measured on 6
+# CPU threads. Only a starting point: see Progress._learn.
+_step_rates = {
+    "prepare": 0.025,
+    "transcribe": 0.25,
+    "transcribe_rest": 0.5,
+    "segmentation": 0.02,
+    "embeddings": 0.7,
+}
+
+
+class Progress:
+    """How far a job has come and how long it has left. Steps are weighed by the
+    time they are expected to take, so 50% means that half the wait is over."""
+
+    def __init__(self, steps: dict[str, float]):
+        """steps maps each step, in order, to the seconds of audio it handles."""
+        self._lock = threading.Lock()
+        self._audio = steps
+        self._ahead = {step: _step_rates[step] * seconds for step, seconds in steps.items()}
+        self._step = None
+        self._expected = 0.0
+        self._left = 0.0
+        self._percent = 0
+        self._started = self._step_started = self._updated = time.monotonic()
+
+    def update(self, step: str, fraction: float) -> None:
+        """Reports how much of a step is done (0-1). Steps before it are over."""
+        with self._lock:
+            now = time.monotonic()
+            if step != self._step:
+                while step in self._ahead:
+                    self._expected = self._ahead.pop(next(iter(self._ahead)))
+                self._step, self._step_started = step, now
+            elapsed = now - self._step_started
+            fraction = min(1.0, fraction)
+            total = self._expected
+            if fraction > 0:
+                # Go by the actual speed as soon as there is enough to judge by.
+                weight = min(1.0, 4 * fraction)
+                total = weight * elapsed / fraction + (1 - weight) * total
+            self._left = total * (1 - fraction)
+            self._updated = now
+            if fraction == 1:
+                self._learn(step, elapsed)
+
+    def _learn(self, step: str, elapsed: float) -> None:
+        """Adjusts the expected speed to this machine for the jobs that follow.
+        Short clips are mostly overhead and say little about the speed."""
+        if self._audio[step] >= 60:
+            _step_rates[step] = (_step_rates[step] + elapsed / self._audio[step]) / 2
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            now = time.monotonic()
+            # Results arrive minutes apart, so count down in between.
+            left = max(0.0, self._left - (now - self._updated)) + sum(self._ahead.values())
+            elapsed = now - self._started
+            percent = int(100 * elapsed / (elapsed + left)) if left else 99
+            # A lowered estimate of the speed must not make it go backwards.
+            self._percent = max(self._percent, min(99, percent))
+            return {"percent": self._percent, "seconds_left": round(left)}
+
 
 def get_model() -> WhisperModel:
     model_name = WHISPER_MODEL
@@ -156,7 +219,7 @@ def get_diarization_pipeline():
     return _models[DIARIZATION_KEY]
 
 
-def diarize(audio_path: str) -> list[tuple[float, float, str]]:
+def diarize(audio_path: str, progress: Progress) -> list[tuple[float, float, str]]:
     import torch
 
     pipeline = get_diarization_pipeline()
@@ -165,18 +228,24 @@ def diarize(audio_path: str) -> list[tuple[float, float, str]]:
     # file that can be transcribed can also have its speakers identified.
     audio = decode_audio(audio_path, sampling_rate=16000)
     waveform = torch.from_numpy(audio).unsqueeze(0)
-    diarization = pipeline({"waveform": waveform, "sample_rate": 16000})
+
+    def hook(step, artifact, file=None, total=None, completed=None):
+        if total and step in ("segmentation", "embeddings"):
+            progress.update(step, completed / total)
+
+    diarization = pipeline({"waveform": waveform, "sample_rate": 16000}, hook=hook)
     turns = [(turn.start, turn.end, speaker) for turn, _, speaker in diarization.itertracks(yield_label=True)]
     _touch_model(DIARIZATION_KEY)
     return turns
 
 
-def _identify_speakers(lines: list[dict], audio_path: str) -> tuple[dict[str, str], str | None]:
+def _identify_speakers(lines: list[dict], audio_path: str,
+                       progress: Progress) -> tuple[dict[str, str], str | None]:
     """Labels lines with speakers; returns (speaker colors, warning). Speakers
     are an extra on top of the transcript, so when identifying them fails the
     transcript is kept without them instead of being lost."""
     try:
-        return _assign_speakers(lines, diarize(audio_path)), None
+        return _assign_speakers(lines, diarize(audio_path, progress)), None
     except Exception as e:
         traceback.print_exc()
         return {}, f"Talare kunde inte identifieras: {e}"
@@ -276,9 +345,14 @@ def run_transcription(job_id: str, file_path: str, language: str | None, is_vide
             transcribe_path = file_path
 
         jobs[job_id]["status_text"] = "Transkriberar…"
+        audio = decode_audio(transcribe_path, sampling_rate=16000)
+        duration = len(audio) / 16000
+        steps = ["prepare", "transcribe"] + (["segmentation", "embeddings"] if diarize_flag else [])
+        progress = jobs[job_id]["progress"] = Progress(dict.fromkeys(steps, duration))
+        progress.update("prepare", 0)
         model = get_model()
         segments, info = BatchedInferencePipeline(model).transcribe(
-            transcribe_path,
+            audio,
             language=language or None,
             beam_size=5,
             batch_size=BATCH_SIZE,
@@ -288,22 +362,25 @@ def run_transcription(job_id: str, file_path: str, language: str | None, is_vide
             without_timestamps=False,
         )
 
+        del audio  # large, and not needed while decoding
+        progress.update("prepare", 1)
+        progress.update("transcribe", 0)
+
         # Segments are published as they arrive so the browser can show the
-        # transcript (and a progress percentage) while the rest is decoded.
+        # transcript while the rest is decoded.
         lines: list[dict] = []
         jobs[job_id]["segments"] = lines
         for s in segments:
             lines.append(_segment_dict(s.start, s.end, s.text))
-            if info.duration:
-                pct = min(99, int(s.end / info.duration * 100))
-                jobs[job_id]["status_text"] = f"Transkriberar… {pct}%"
+            progress.update("transcribe", min(0.99, s.end / duration))
+        progress.update("transcribe", 1)
         _touch_model()
 
         speaker_colors: dict[str, str] = {}
         warning = None
         if diarize_flag and lines:
             jobs[job_id]["status_text"] = "Identifierar talare…"
-            speaker_colors, warning = _identify_speakers(lines, transcribe_path)
+            speaker_colors, warning = _identify_speakers(lines, transcribe_path, progress)
 
         jobs[job_id] = _finished_job(lines, info.language, info.duration, speaker_colors, warning)
     except Exception as e:
@@ -417,6 +494,24 @@ def _live_transcribe_chunk(session: dict, audio: np.ndarray, final: bool) -> int
     return committed
 
 
+def _stop_live(session: dict) -> None:
+    """Ends the recording; the worker then finishes the job. Call with the
+    session's cond held."""
+    if session["stopped"]:
+        return
+    recorded = session["total_bytes"] / 2 / LIVE_SAMPLE_RATE
+    steps = {"transcribe_rest": len(session["buffer"]) / 2 / LIVE_SAMPLE_RATE}
+    if session["diarize"]:
+        steps |= {"segmentation": recorded, "embeddings": recorded}
+    progress = Progress(steps)
+    progress.update("transcribe_rest", 0)
+    jobs[session["job_id"]].update(
+        status="processing", status_text="Slutför transkribering…", progress=progress,
+    )
+    session["stopped"] = True
+    session["cond"].notify()
+
+
 def _live_worker(job_id: str) -> None:
     session = live_sessions[job_id]
     job = jobs[job_id]
@@ -428,13 +523,10 @@ def _live_worker(job_id: str) -> None:
                 while not session["stopped"] and len(session["buffer"]) < chunk_bytes:
                     cond.wait(timeout=5)
                     if time.monotonic() - session["last_audio_at"] > LIVE_IDLE_TIMEOUT:
-                        session["stopped"] = True
+                        _stop_live(session)
                 final = session["stopped"]
                 pending = bytes(session["buffer"])
 
-            if final:
-                job["status"] = "processing"
-                job["status_text"] = "Slutför transkribering…"
             if pending:
                 audio = np.frombuffer(pending, dtype=np.int16).astype(np.float32) / 32768.0
                 committed = _live_transcribe_chunk(session, audio, final)
@@ -444,6 +536,8 @@ def _live_worker(job_id: str) -> None:
             if final:
                 break
 
+        progress = job["progress"]
+        progress.update("transcribe_rest", 1)
         lines = job["segments"]
         duration = session["total_bytes"] / 2 / LIVE_SAMPLE_RATE
         speaker_colors: dict[str, str] = {}
@@ -458,7 +552,7 @@ def _live_worker(job_id: str) -> None:
                 dst.setframerate(LIVE_SAMPLE_RATE)
                 while block := src.read(1 << 20):
                     dst.writeframes(block)
-            speaker_colors, warning = _identify_speakers(lines, wav_path)
+            speaker_colors, warning = _identify_speakers(lines, wav_path, progress)
 
         language = session.get("detected_language") or session["language"] or ""
         jobs[job_id] = _finished_job(lines, language, duration, speaker_colors, warning)
@@ -597,10 +691,10 @@ def live_audio(job_id: str):
         session["total_bytes"] += len(data)
         session["next_seq"] += 1
         session["last_audio_at"] = time.monotonic()
+        seconds = session["total_bytes"] / 2 / LIVE_SAMPLE_RATE
+        jobs[job_id]["status_text"] = f"Spelar in… {_fmt(seconds).split('.')[0]}"
         session["cond"].notify()
 
-    seconds = session["total_bytes"] / 2 / LIVE_SAMPLE_RATE
-    jobs[job_id]["status_text"] = f"Spelar in… {_fmt(seconds).split('.')[0]}"
     return jsonify({"ok": True})
 
 
@@ -610,8 +704,7 @@ def live_stop(job_id: str):
     if not session:
         return jsonify({"error": "Inspelningen är inte aktiv"}), 404
     with session["cond"]:
-        session["stopped"] = True
-        session["cond"].notify()
+        _stop_live(session)
     return jsonify({"ok": True})
 
 
@@ -856,6 +949,8 @@ def status(job_id: str):
     job = jobs.get(job_id)
     if not job:
         return jsonify({"error": "Okänt jobb"}), 404
+    if "progress" in job:
+        job = {**job, "progress": job["progress"].snapshot()}
     return jsonify(job)
 
 
